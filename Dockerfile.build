@@ -6,7 +6,7 @@ FROM harbor.mp.gob.bo/registro/dockers/node:22.22.0-alpine AS development
 WORKDIR /usr/src/app
 ENV TZ=America/La_Paz
 
-
+RUN apk add --no-cache openssl libssl3 libcrypto3 tzdata dumb-init
 
 COPY package.json ./
 COPY yarn.lock ./

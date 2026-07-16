@@ -12,7 +12,7 @@ FROM harbor.mp.gob.bo/registro/dockers/node:25.6.0-alpine AS deployment
 
 WORKDIR /usr/src/app
 
-RUN apk add --no-cache tzdata
+RUN apk add --no-cache openssl libssl3 libcrypto3 tzdata dumb-init
 ENV TZ America/La_Paz
 
 COPY --chown=node:node --from=build /usr/src/app/dist ./dist
