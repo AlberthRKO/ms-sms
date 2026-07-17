@@ -217,34 +217,44 @@ export class SmsService {
   /**
    * Cuenta SMS registrados por mes y entorno (America/La_Paz) para verificar la cuota mensual
    */
-  async getMonthlyMessageCounts(entorno?: string): Promise<ResponseDTO<any>> {
+  async getMonthlyMessageCounts(
+    filters: {
+      entorno?: string;
+      estado?: string;
+    } = {},
+  ): Promise<ResponseDTO<any>> {
+    const { entorno, estado } = filters;
     const timezone = 'America/La_Paz';
     const monthlyQuota = this.getMonthlyQuota();
     const { startOfMonth, startOfNextMonth } = this.getCurrentMonthRange();
 
-    const matchStage = entorno ? { $match: { entorno } } : null;
+    const matchFilter: Record<string, unknown> = {};
+    if (entorno) matchFilter.entorno = entorno;
+    if (estado) matchFilter.estado = estado;
 
     const byMonth = await this.messageModel.aggregate([
-      ...(matchStage ? [matchStage] : []),
+      ...(Object.keys(matchFilter).length > 0 ? [{ $match: matchFilter }] : []),
       {
         $group: {
           _id: {
             year: { $year: { date: '$createdAt', timezone } },
             month: { $month: { date: '$createdAt', timezone } },
             entorno: '$entorno',
+            estado: '$estado',
           },
           count: { $sum: 1 },
           firstMessageAt: { $min: '$createdAt' },
           lastMessageAt: { $max: '$createdAt' },
         },
       },
-      { $sort: { '_id.year': 1, '_id.month': 1, '_id.entorno': 1 } },
+      { $sort: { '_id.year': 1, '_id.month': 1, '_id.entorno': 1, '_id.estado': 1 } },
       {
         $project: {
           _id: 0,
           year: '$_id.year',
           month: '$_id.month',
           entorno: '$_id.entorno',
+          estado: '$_id.estado',
           period: {
             $concat: [
               { $toString: '$_id.year' },
@@ -267,10 +277,8 @@ export class SmsService {
 
     const currentMonthFilter: Record<string, unknown> = {
       createdAt: { $gte: startOfMonth, $lt: startOfNextMonth },
+      ...matchFilter,
     };
-    if (entorno) {
-      currentMonthFilter.entorno = entorno;
-    }
 
     const currentMonthByEntornoRaw = await this.messageModel.aggregate([
       { $match: currentMonthFilter },
@@ -305,6 +313,7 @@ export class SmsService {
           timezone,
           monthlyQuota,
           entorno: entorno ?? null,
+          estado: estado ?? null,
           currentMonth: {
             startOfMonth,
             startOfNextMonth,

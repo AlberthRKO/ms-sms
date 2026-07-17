@@ -236,7 +236,7 @@ export class ListMessagesQueryDTO {
   @ApiProperty({
     required: false,
     description: 'Filtrar por aplicación de origen',
-    example: 'JL-Penal',
+    example: 'jl2',
   })
   aplicacion?: string;
 
@@ -292,4 +292,17 @@ export class MonthlyCountQueryDTO {
     enum: Entorno,
   })
   entorno?: Entorno;
+
+  @Expose()
+  @IsOptional()
+  @IsEnum(MessageStatus, {
+    message: 'El campo estado debe ser "pendiente", "enviado" o "fallido"',
+  })
+  @ApiProperty({
+    required: false,
+    description: 'Filtrar conteo por estado. Si se omite, cuenta todos los estados.',
+    example: 'enviado',
+    enum: MessageStatus,
+  })
+  estado?: MessageStatus;
 }

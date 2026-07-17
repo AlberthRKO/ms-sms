@@ -45,10 +45,15 @@ export class SmsController {
   @ApiOperation({
     summary: 'Conteo mensual de SMS',
     description:
-      'Agrupa los mensajes en BD por mes y entorno (America/La_Paz). Opcionalmente filtra por entorno. La cuota se valida por entorno al enviar.',
+      'Agrupa los mensajes en BD por mes, entorno y estado (America/La_Paz). Filtros opcionales: entorno y estado. Si se omiten, cuenta todos.',
   })
-  async getMonthlyMessageCounts(@Query() queryDto: MonthlyCountQueryDTO): Promise<ResponseDTO<any>> {
-    return this.someService.getMonthlyMessageCounts(queryDto.entorno);
+  async getMonthlyMessageCounts(
+    @Query() queryDto: MonthlyCountQueryDTO,
+  ): Promise<ResponseDTO<any>> {
+    return this.someService.getMonthlyMessageCounts({
+      entorno: queryDto.entorno,
+      estado: queryDto.estado,
+    });
   }
 
   @Get('messages')
