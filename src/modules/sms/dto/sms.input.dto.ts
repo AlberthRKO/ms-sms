@@ -277,3 +277,19 @@ export class ListMessagesQueryDTO {
   })
   limit?: number = 10;
 }
+
+@DtoPipePlainToClassOptions({ excludeExtraneousValues: true })
+export class MonthlyCountQueryDTO {
+  @Expose()
+  @IsOptional()
+  @IsEnum(Entorno, {
+    message: 'El campo entorno debe ser "dev", "prod" o "stage"',
+  })
+  @ApiProperty({
+    required: false,
+    description: 'Filtrar conteo por entorno',
+    example: 'prod',
+    enum: Entorno,
+  })
+  entorno?: Entorno;
+}

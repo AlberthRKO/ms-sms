@@ -4,6 +4,7 @@ import {
   SendMessageTextDTO,
   UpdateMessageStatusDTO,
   ListMessagesQueryDTO,
+  MonthlyCountQueryDTO,
 } from './dto/sms.input.dto';
 import { ApiTags, ApiOperation } from '@nestjs/swagger';
 import { VersionDescription } from 'fiscalia_bo-nest-helpers/dist/decorators/controller.decorator';
@@ -44,10 +45,10 @@ export class SmsController {
   @ApiOperation({
     summary: 'Conteo mensual de SMS',
     description:
-      'Agrupa los mensajes en BD por mes (America/La_Paz) y muestra el conteo del mes actual usado por la validación de cuota.',
+      'Agrupa los mensajes en BD por mes y entorno (America/La_Paz). Opcionalmente filtra por entorno. La cuota se valida por entorno al enviar.',
   })
-  async getMonthlyMessageCounts(): Promise<ResponseDTO<any>> {
-    return this.someService.getMonthlyMessageCounts();
+  async getMonthlyMessageCounts(@Query() queryDto: MonthlyCountQueryDTO): Promise<ResponseDTO<any>> {
+    return this.someService.getMonthlyMessageCounts(queryDto.entorno);
   }
 
   @Get('messages')

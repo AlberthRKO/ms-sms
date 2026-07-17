@@ -31,7 +31,7 @@ export class SmsService {
    */
   async sendMessageByPhone(inputDto: SendMessageTextDTO): Promise<ResponseDTO<any>> {
     const { origen, destino, entorno } = inputDto;
-    const quotaValidation = await this.validateMonthlyQuotaOrThrow();
+    const quotaValidation = await this.validateMonthlyQuotaOrThrow(entorno);
 
     const esProd = String(entorno).toLowerCase() === 'prod';
     const autoFillHash = this.getAutofillHash(esProd);
@@ -74,7 +74,7 @@ export class SmsService {
     if (quotaValidation.monthlyQuota !== null && quotaValidation.messagesThisMonth !== null) {
       const currentMonthlyCount = quotaValidation.messagesThisMonth + 1;
       this.logger.log(
-        `Cuota mensual SMS: ${currentMonthlyCount}/${quotaValidation.monthlyQuota} | ID: ${payload._id} | App: ${origen.aplicacion} | Destino: ${destino.numero}`,
+        `Cuota mensual SMS [${entorno}]: ${currentMonthlyCount}/${quotaValidation.monthlyQuota} | ID: ${payload._id} | App: ${origen.aplicacion} | Destino: ${destino.numero}`,
       );
     }
 
@@ -181,15 +181,16 @@ export class SmsService {
     return { startOfMonth, startOfNextMonth };
   }
 
-  private async countMessagesThisMonth(): Promise<number> {
+  private async countMessagesThisMonth(entorno: string): Promise<number> {
     const { startOfMonth, startOfNextMonth } = this.getCurrentMonthRange();
 
     return this.messageModel.countDocuments({
+      entorno,
       createdAt: { $gte: startOfMonth, $lt: startOfNextMonth },
     });
   }
 
-  private async validateMonthlyQuotaOrThrow(): Promise<{
+  private async validateMonthlyQuotaOrThrow(entorno: string): Promise<{
     monthlyQuota: number | null;
     messagesThisMonth: number | null;
   }> {
@@ -199,13 +200,13 @@ export class SmsService {
       return { monthlyQuota: null, messagesThisMonth: null };
     }
 
-    const messagesThisMonth = await this.countMessagesThisMonth();
+    const messagesThisMonth = await this.countMessagesThisMonth(entorno);
     if (messagesThisMonth >= monthlyQuota) {
       this.logger.warn(
-        `Cuota mensual de SMS alcanzada (${messagesThisMonth}/${monthlyQuota}). Se bloquea nuevo envío.`,
+        `Cuota mensual de SMS alcanzada [${entorno}] (${messagesThisMonth}/${monthlyQuota}). Se bloquea nuevo envío.`,
       );
       throw new ValidatorException(
-        `Se alcanzó la cuota mensual de SMS (${monthlyQuota}). No es posible enviar más mensajes este mes.`,
+        `Se alcanzó la cuota mensual de SMS para el entorno "${entorno}" (${monthlyQuota}). No es posible enviar más mensajes este mes.`,
         HttpStatus.TOO_MANY_REQUESTS,
       );
     }
@@ -214,32 +215,36 @@ export class SmsService {
   }
 
   /**
-   * Cuenta SMS registrados por mes (America/La_Paz) para verificar la cuota mensual
+   * Cuenta SMS registrados por mes y entorno (America/La_Paz) para verificar la cuota mensual
    */
-  async getMonthlyMessageCounts(): Promise<ResponseDTO<any>> {
+  async getMonthlyMessageCounts(entorno?: string): Promise<ResponseDTO<any>> {
     const timezone = 'America/La_Paz';
     const monthlyQuota = this.getMonthlyQuota();
     const { startOfMonth, startOfNextMonth } = this.getCurrentMonthRange();
-    const messagesThisMonth = await this.countMessagesThisMonth();
+
+    const matchStage = entorno ? { $match: { entorno } } : null;
 
     const byMonth = await this.messageModel.aggregate([
+      ...(matchStage ? [matchStage] : []),
       {
         $group: {
           _id: {
             year: { $year: { date: '$createdAt', timezone } },
             month: { $month: { date: '$createdAt', timezone } },
+            entorno: '$entorno',
           },
           count: { $sum: 1 },
           firstMessageAt: { $min: '$createdAt' },
           lastMessageAt: { $max: '$createdAt' },
         },
       },
-      { $sort: { '_id.year': 1, '_id.month': 1 } },
+      { $sort: { '_id.year': 1, '_id.month': 1, '_id.entorno': 1 } },
       {
         $project: {
           _id: 0,
           year: '$_id.year',
           month: '$_id.month',
+          entorno: '$_id.entorno',
           period: {
             $concat: [
               { $toString: '$_id.year' },
@@ -260,6 +265,38 @@ export class SmsService {
       },
     ]);
 
+    const currentMonthFilter: Record<string, unknown> = {
+      createdAt: { $gte: startOfMonth, $lt: startOfNextMonth },
+    };
+    if (entorno) {
+      currentMonthFilter.entorno = entorno;
+    }
+
+    const currentMonthByEntornoRaw = await this.messageModel.aggregate([
+      { $match: currentMonthFilter },
+      {
+        $group: {
+          _id: '$entorno',
+          count: { $sum: 1 },
+        },
+      },
+      { $sort: { _id: 1 } },
+      {
+        $project: {
+          _id: 0,
+          entorno: '$_id',
+          count: 1,
+        },
+      },
+    ]);
+
+    const currentMonthByEntorno = currentMonthByEntornoRaw.map(
+      (item: { entorno: string; count: number }) => ({
+        ...item,
+        remaining: monthlyQuota === null ? null : Math.max(monthlyQuota - item.count, 0),
+      }),
+    );
+
     const total = byMonth.reduce((acc: number, item: { count: number }) => acc + item.count, 0);
 
     return dataResponseSuccess(
@@ -267,11 +304,11 @@ export class SmsService {
         data: {
           timezone,
           monthlyQuota,
+          entorno: entorno ?? null,
           currentMonth: {
             startOfMonth,
             startOfNextMonth,
-            count: messagesThisMonth,
-            remaining: monthlyQuota === null ? null : Math.max(monthlyQuota - messagesThisMonth, 0),
+            byEntorno: currentMonthByEntorno,
           },
           byMonth,
           total,
