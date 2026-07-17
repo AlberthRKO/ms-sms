@@ -34,7 +34,9 @@ export class SmsService {
     const quotaValidation = await this.validateMonthlyQuotaOrThrow();
 
     const esProd = String(entorno).toLowerCase() === 'prod';
-    const mensajeTexto = esProd ? destino.mensaje : `[PRUEBA] ${destino.mensaje}`;
+    const autoFillHash = this.getAutofillHash(esProd);
+    const mensajeBase = esProd ? destino.mensaje : `[PRUEBA] ${destino.mensaje}`;
+    const mensajeTexto = autoFillHash ? `${mensajeBase}\n${autoFillHash}` : mensajeBase;
 
     // Crear el mensaje con estado inicial PENDIENTE
     const createdMessage = await this.messageModel.create({
@@ -134,6 +136,23 @@ export class SmsService {
    */
   private escapeRegex(text: string): string {
     return text.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+  }
+
+  /**
+   * Firma de la app móvil para autofill del código 2FA (SMS Retriever)
+   */
+  private getAutofillHash(esProd: boolean): string | null {
+    const envKey = esProd ? 'ENV_SMS_AUTOFILL_HASH_PROD' : 'ENV_SMS_AUTOFILL_HASH_DEV';
+    const hash = this.configService.get<string>(envKey)?.trim();
+
+    if (!hash) {
+      this.logger.warn(
+        `La variable ${envKey} no está configurada. El SMS se enviará sin firma de autofill.`,
+      );
+      return null;
+    }
+
+    return hash;
   }
 
   private getMonthlyQuota(): number | null {
