@@ -34,8 +34,9 @@ export class SmsService {
     const quotaValidation = await this.validateMonthlyQuotaOrThrow(entorno);
 
     const esProd = String(entorno).toLowerCase() === 'prod';
-    const autoFillHash = this.getAutofillHash(esProd);
     const mensajeBase = esProd ? destino.mensaje : `[PRUEBA] ${destino.mensaje}`;
+    const esCodigo = destino.tipo === MessageType.CODE;
+    const autoFillHash = esCodigo ? this.getAutofillHash(esProd) : null;
     const mensajeTexto = autoFillHash ? `${mensajeBase}\n${autoFillHash}` : mensajeBase;
 
     // Crear el mensaje con estado inicial PENDIENTE
