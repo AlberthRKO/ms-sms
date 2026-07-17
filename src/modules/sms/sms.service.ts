@@ -195,6 +195,74 @@ export class SmsService {
   }
 
   /**
+   * Cuenta SMS registrados por mes (America/La_Paz) para verificar la cuota mensual
+   */
+  async getMonthlyMessageCounts(): Promise<ResponseDTO<any>> {
+    const timezone = 'America/La_Paz';
+    const monthlyQuota = this.getMonthlyQuota();
+    const { startOfMonth, startOfNextMonth } = this.getCurrentMonthRange();
+    const messagesThisMonth = await this.countMessagesThisMonth();
+
+    const byMonth = await this.messageModel.aggregate([
+      {
+        $group: {
+          _id: {
+            year: { $year: { date: '$createdAt', timezone } },
+            month: { $month: { date: '$createdAt', timezone } },
+          },
+          count: { $sum: 1 },
+          firstMessageAt: { $min: '$createdAt' },
+          lastMessageAt: { $max: '$createdAt' },
+        },
+      },
+      { $sort: { '_id.year': 1, '_id.month': 1 } },
+      {
+        $project: {
+          _id: 0,
+          year: '$_id.year',
+          month: '$_id.month',
+          period: {
+            $concat: [
+              { $toString: '$_id.year' },
+              '-',
+              {
+                $cond: [
+                  { $lt: ['$_id.month', 10] },
+                  { $concat: ['0', { $toString: '$_id.month' }] },
+                  { $toString: '$_id.month' },
+                ],
+              },
+            ],
+          },
+          count: 1,
+          firstMessageAt: 1,
+          lastMessageAt: 1,
+        },
+      },
+    ]);
+
+    const total = byMonth.reduce((acc: number, item: { count: number }) => acc + item.count, 0);
+
+    return dataResponseSuccess(
+      {
+        data: {
+          timezone,
+          monthlyQuota,
+          currentMonth: {
+            startOfMonth,
+            startOfNextMonth,
+            count: messagesThisMonth,
+            remaining: monthlyQuota === null ? null : Math.max(monthlyQuota - messagesThisMonth, 0),
+          },
+          byMonth,
+          total,
+        },
+      },
+      { message: 'Conteo mensual de SMS obtenido exitosamente' },
+    );
+  }
+
+  /**
    * Lista los mensajes guardados con filtros opcionales
    * @param queryDto Filtros de búsqueda y paginación
    * @returns Lista de mensajes con paginación

@@ -39,6 +39,17 @@ export class SmsController {
     return this.someService.updateMessageStatus(inputDto);
   }
 
+  @Get('messages/monthly-count')
+  @VersionDescription('1', 'Contar SMS registrados por mes')
+  @ApiOperation({
+    summary: 'Conteo mensual de SMS',
+    description:
+      'Agrupa los mensajes en BD por mes (America/La_Paz) y muestra el conteo del mes actual usado por la validación de cuota.',
+  })
+  async getMonthlyMessageCounts(): Promise<ResponseDTO<any>> {
+    return this.someService.getMonthlyMessageCounts();
+  }
+
   @Get('messages')
   @VersionDescription('1', 'Listar mensajes guardados')
   @ApiOperation({
