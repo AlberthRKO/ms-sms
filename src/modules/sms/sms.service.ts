@@ -37,7 +37,9 @@ export class SmsService {
     const mensajeBase = esProd ? destino.mensaje : `[PRUEBA] ${destino.mensaje}`;
     const esCodigo = destino.tipo === MessageType.CODE;
     const autoFillHash = esCodigo ? this.getAutofillHash(esProd) : null;
-    const mensajeTexto = autoFillHash ? `${mensajeBase}\n${autoFillHash}` : mensajeBase;
+    const mensajeTexto = autoFillHash
+      ? this.appendAutofillHashAfterOtp(mensajeBase, autoFillHash)
+      : mensajeBase;
 
     // Crear el mensaje con estado inicial PENDIENTE
     const createdMessage = await this.messageModel.create({
@@ -154,6 +156,24 @@ export class SmsService {
     }
 
     return hash;
+  }
+
+  /**
+   * Inserta la firma de autofill justo debajo del primer código numérico (OTP) del mensaje.
+   * Ej: "Codigo ROMA: 693484" -> "Codigo ROMA: 693484\n0rTy6JLO7h/"
+   */
+  private appendAutofillHashAfterOtp(mensaje: string, hash: string): string {
+    const otpMatch = mensaje.match(/\d{4,}/);
+
+    if (!otpMatch || otpMatch.index === undefined) {
+      this.logger.warn(
+        'No se encontró un código numérico OTP en el SMS. La firma se agregará al final del mensaje.',
+      );
+      return `${mensaje}\n${hash}`;
+    }
+
+    const insertAt = otpMatch.index + otpMatch[0].length;
+    return `${mensaje.slice(0, insertAt)}\n${hash}${mensaje.slice(insertAt)}`;
   }
 
   private getMonthlyQuota(): number | null {
