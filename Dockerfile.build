@@ -7,7 +7,7 @@ WORKDIR /usr/src/app
 ENV TZ=America/La_Paz
 
 RUN apk add --no-cache openssl libssl3 libcrypto3 tzdata dumb-init
-RUN npm install -g npm@latest
+RUN npm install -g tar@latest
 
 COPY package.json ./
 COPY yarn.lock ./
