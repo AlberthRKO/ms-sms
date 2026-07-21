@@ -31,7 +31,6 @@ export class AutoService {
    */
   @Cron(CronExpression.EVERY_5_MINUTES)
   async expireStalePendingSms(): Promise<void> {
-    this.logger.debug('Iniciando tarea programada: expiración de SMS pendientes');
     try {
       const expiredCount = await this.smsService.expireStalePendingMessages();
       if (expiredCount > 0) {
