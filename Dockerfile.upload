@@ -13,6 +13,8 @@ FROM harbor.mp.gob.bo/registro/dockers/node:22.13-alpine AS deployment
 WORKDIR /usr/src/app
 
 RUN apk add --no-cache openssl libssl3 libcrypto3 tzdata dumb-init
+# Patch bundled tar in npm to fix CVE-2026-59873
+RUN npm install -g tar@^7.5.19 && rm -rf /usr/local/lib/node_modules/npm/node_modules/tar && cp -rf /usr/local/lib/node_modules/tar /usr/local/lib/node_modules/npm/node_modules/tar
 ENV TZ America/La_Paz
 
 COPY --chown=node:node --from=build /usr/src/app/dist ./dist
