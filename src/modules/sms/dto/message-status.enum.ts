@@ -43,7 +43,8 @@ export const MESSAGE_STATUS_LABELS: Record<MessageStatus, string> = {
 };
 
 export const MESSAGE_ERROR_CODE_LABELS: Record<MessageErrorCode, string> = {
-  [MessageErrorCode.WS_NO_CLIENTS]: 'No hay clientes WebSocket conectados',
-  [MessageErrorCode.TIMEOUT]: 'Mensaje pendiente sin confirmación a tiempo',
-  [MessageErrorCode.FALLIDO_REPORTADO]: 'La app reportó fallo de envío',
+  [MessageErrorCode.WS_NO_CLIENTS]: 'Problema con la conexión al centro de mensajería',
+  [MessageErrorCode.TIMEOUT]: 'El mensaje no fue enviado a tiempo por el centro de mensajería',
+  [MessageErrorCode.FALLIDO_REPORTADO]:
+    'El mensaje falló y fue reportado por el centro de mensajería',
 };
