@@ -1,4 +1,10 @@
-import { Injectable, NotFoundException, Logger, HttpStatus } from '@nestjs/common';
+import {
+  Injectable,
+  NotFoundException,
+  Logger,
+  HttpStatus,
+  BadRequestException,
+} from '@nestjs/common';
 import { InjectModel } from '@nestjs/mongoose';
 import { Model } from 'mongoose';
 import { ConfigService } from '@nestjs/config';
@@ -9,9 +15,22 @@ import {
   UpdateMessageStatusDTO,
   ListMessagesQueryDTO,
 } from './dto/sms.input.dto';
-import { MessageStatus, MessageType } from './dto/message-status.enum';
+import {
+  MESSAGE_ERROR_CODE_LABELS,
+  MessageErrorCode,
+  MessageErrorOrigen,
+  MessageStatus,
+  MessageType,
+} from './dto/message-status.enum';
+import { MessageErrorInfo, Messages } from './dto/sms.interface';
 import { SmsGateway } from './sms.gateway';
 import { ValidatorException } from 'src/common/filters/global-exception.filter';
+
+const TERMINAL_STATUSES = new Set<MessageStatus>([
+  MessageStatus.SENT,
+  MessageStatus.FAILED,
+  MessageStatus.EXPIRED,
+]);
 
 @Injectable()
 export class SmsService {
@@ -26,8 +45,7 @@ export class SmsService {
   /**
    * Crea un mensaje SMS y emite evento WebSocket para que la app externa lo envíe
    * SOLO emite el evento 'send-message', NO emite 'send-message-status'
-   * @param inputDto Datos del mensaje a enviar
-   * @returns Datos del mensaje creado
+   * Si no hay clientes WS, marca el mensaje como fallido inmediatamente
    */
   async sendMessageByPhone(inputDto: SendMessageTextDTO): Promise<ResponseDTO<any>> {
     const { origen, destino, entorno } = inputDto;
@@ -41,7 +59,6 @@ export class SmsService {
       ? this.appendAutofillHashAfterOtp(mensajeBase, autoFillHash)
       : mensajeBase;
 
-    // Crear el mensaje con estado inicial PENDIENTE
     const createdMessage = await this.messageModel.create({
       entorno,
       origen,
@@ -49,30 +66,44 @@ export class SmsService {
         ...destino,
         mensaje: mensajeTexto,
       },
-      estado: MessageStatus.PENDING, // Siempre inicia como "Pendiente"
+      estado: MessageStatus.PENDING,
     });
 
-    // Convertir a objeto plano para evitar metadatos de Mongoose
-    const plainMessage = createdMessage.toObject();
+    let plainMessage = createdMessage.toObject();
+    let payload = this.toMessagePayload(plainMessage);
 
-    const payload = {
-      _id: plainMessage._id.toString(),
-      origen: plainMessage.origen,
-      destino: {
-        numero: plainMessage.destino.numero,
-        mensaje: plainMessage.destino.mensaje,
-        fichero: plainMessage.destino.fichero,
-        tipo: plainMessage.destino.tipo as MessageType,
-        ...(plainMessage.destino.usuario && { usuario: plainMessage.destino.usuario }),
-      },
-      estado: plainMessage.estado as MessageStatus,
-      entorno: plainMessage.entorno,
-      createdAt: plainMessage.createdAt,
-      updatedAt: plainMessage.updatedAt,
-    };
+    const emitted = this.someGateway.emitSendMessage(payload);
 
-    // SOLO emitir evento de nuevo mensaje, NO emitir evento de estado
-    this.someGateway.emitSendMessage(payload);
+    if (!emitted) {
+      const now = new Date();
+      const error = this.buildError(MessageErrorCode.WS_NO_CLIENTS, MessageErrorOrigen.MS_SMS);
+      const failedMessage = await this.messageModel.findByIdAndUpdate(
+        createdMessage._id,
+        {
+          estado: MessageStatus.FAILED,
+          error,
+          procesadoEn: now,
+        },
+        { new: true },
+      );
+
+      plainMessage = failedMessage.toObject();
+      payload = this.toMessagePayload(plainMessage);
+      this.someGateway.emitStatusUpdate(payload);
+
+      this.logger.warn(
+        `SMS marcado como fallido (WS_NO_CLIENTS) - ID: ${payload._id} | App: ${origen.aplicacion} | Destino: ${destino.numero}`,
+      );
+    } else {
+      const emitidoEn = new Date();
+      const updatedMessage = await this.messageModel.findByIdAndUpdate(
+        createdMessage._id,
+        { emitidoEn },
+        { new: true },
+      );
+      plainMessage = updatedMessage.toObject();
+      payload = this.toMessagePayload(plainMessage);
+    }
 
     if (quotaValidation.monthlyQuota !== null && quotaValidation.messagesThisMonth !== null) {
       const currentMonthlyCount = quotaValidation.messagesThisMonth + 1;
@@ -83,32 +114,187 @@ export class SmsService {
 
     return dataResponseSuccess(
       { data: payload },
-      { message: 'Mensaje SMS registrado correctamente' },
+      {
+        message: emitted
+          ? 'Mensaje SMS registrado correctamente'
+          : 'Mensaje SMS registrado pero no enviado: no hay clientes WebSocket conectados',
+      },
     );
   }
 
   /**
    * Actualiza el estado de un mensaje
    * La app externa llama este endpoint después de enviar el SMS
-   * ESTE es el ÚNICO lugar donde se emite 'send-message-status'
-   * @param inputDto ID del mensaje y nuevo estado
-   * @returns Datos del mensaje actualizado
+   * ESTE es el ÚNICO lugar donde se emite 'send-message-status' desde el callback HTTP
    */
   async updateMessageStatus(inputDto: UpdateMessageStatusDTO): Promise<ResponseDTO<any>> {
-    const updatedMessage = await this.messageModel.findByIdAndUpdate(
-      inputDto.messageId,
-      { estado: inputDto.estado },
-      { new: true },
-    );
+    const existingMessage = await this.messageModel.findById(inputDto.messageId);
 
-    if (!updatedMessage) {
+    if (!existingMessage) {
       throw new NotFoundException('Mensaje no encontrado');
     }
 
-    // Convertir a objeto plano para evitar metadatos de Mongoose
-    const plainMessage = updatedMessage.toObject();
+    const currentStatus = existingMessage.estado as MessageStatus;
+    if (TERMINAL_STATUSES.has(currentStatus)) {
+      throw new BadRequestException(
+        `El mensaje ya está en estado terminal "${currentStatus}" y no puede actualizarse`,
+      );
+    }
 
-    const payload = {
+    if (inputDto.estado !== MessageStatus.SENT && inputDto.estado !== MessageStatus.FAILED) {
+      throw new BadRequestException(
+        `No se permite actualizar el estado a "${inputDto.estado}" desde este endpoint`,
+      );
+    }
+
+    const now = new Date();
+    const $set: Record<string, unknown> = {
+      estado: inputDto.estado,
+      procesadoEn: now,
+    };
+
+    if (inputDto.estado === MessageStatus.FAILED) {
+      $set.error = this.buildError(MessageErrorCode.FALLIDO_REPORTADO, MessageErrorOrigen.MS_SMS);
+    }
+
+    const update: Record<string, unknown> = { $set };
+    if (inputDto.estado === MessageStatus.SENT) {
+      update.$unset = { error: 1 };
+    }
+
+    const updatedMessage = await this.messageModel.findByIdAndUpdate(inputDto.messageId, update, {
+      new: true,
+    });
+
+    const plainMessage = updatedMessage.toObject();
+    const payload = this.toMessagePayload(plainMessage);
+
+    this.someGateway.emitStatusUpdate(payload);
+
+    this.logger.log(
+      `Estado actualizado - ID: ${payload._id}, Estado: ${inputDto.estado}, App: ${updatedMessage.origen.aplicacion}`,
+    );
+
+    return dataResponseSuccess({ data: payload }, { message: 'Estado actualizado exitosamente' });
+  }
+
+  /**
+   * Marca como expirados los mensajes pendientes que superaron el umbral configurado
+   */
+  async expireStalePendingMessages(): Promise<number> {
+    const timeoutMinutes = this.getPendingTimeoutMinutes();
+    const threshold = new Date(Date.now() - timeoutMinutes * 60 * 1000);
+    const now = new Date();
+    const error = this.buildError(MessageErrorCode.TIMEOUT, MessageErrorOrigen.SISTEMA);
+
+    const result = await this.messageModel.updateMany(
+      {
+        estado: MessageStatus.PENDING,
+        createdAt: { $lt: threshold },
+      },
+      {
+        $set: {
+          estado: MessageStatus.EXPIRED,
+          error,
+          procesadoEn: now,
+        },
+      },
+    );
+
+    const expiredCount = result.modifiedCount ?? 0;
+    if (expiredCount > 0) {
+      this.logger.warn(
+        `Expirados ${expiredCount} SMS pendientes con antigüedad > ${timeoutMinutes} min`,
+      );
+    }
+
+    return expiredCount;
+  }
+
+  /**
+   * Salud operativa: conteos por estado, top códigos de error y latencia promedio
+   */
+  async getMessageHealth(
+    filters: {
+      hours?: number;
+      entorno?: string;
+    } = {},
+  ): Promise<ResponseDTO<any>> {
+    const hours = filters.hours && filters.hours > 0 ? filters.hours : 24;
+    const since = new Date(Date.now() - hours * 60 * 60 * 1000);
+    const matchFilter: Record<string, unknown> = {
+      createdAt: { $gte: since },
+    };
+    if (filters.entorno) matchFilter.entorno = filters.entorno;
+
+    const [byEstado, topErrorCodes, latencyAgg] = await Promise.all([
+      this.messageModel.aggregate([
+        { $match: matchFilter },
+        { $group: { _id: '$estado', count: { $sum: 1 } } },
+        { $project: { _id: 0, estado: '$_id', count: 1 } },
+        { $sort: { count: -1 } },
+      ]),
+      this.messageModel.aggregate([
+        {
+          $match: {
+            ...matchFilter,
+            'error.codigo': { $exists: true, $ne: null },
+          },
+        },
+        { $group: { _id: '$error.codigo', count: { $sum: 1 } } },
+        { $project: { _id: 0, codigo: '$_id', count: 1 } },
+        { $sort: { count: -1 } },
+        { $limit: 10 },
+      ]),
+      this.messageModel.aggregate([
+        {
+          $match: {
+            ...matchFilter,
+            emitidoEn: { $exists: true, $ne: null },
+            procesadoEn: { $exists: true, $ne: null },
+          },
+        },
+        {
+          $project: {
+            latencyMs: { $subtract: ['$procesadoEn', '$emitidoEn'] },
+          },
+        },
+        {
+          $group: {
+            _id: null,
+            avgLatencyMs: { $avg: '$latencyMs' },
+            count: { $sum: 1 },
+          },
+        },
+      ]),
+    ]);
+
+    const total = byEstado.reduce((acc: number, item: { count: number }) => acc + item.count, 0);
+    const latency = latencyAgg[0] ?? null;
+
+    return dataResponseSuccess(
+      {
+        data: {
+          windowHours: hours,
+          since,
+          entorno: filters.entorno ?? null,
+          total,
+          byEstado,
+          topErrorCodes,
+          latency: latency
+            ? {
+                sampleCount: latency.count,
+                avgLatencyMs: Math.round(latency.avgLatencyMs),
+              }
+            : null,
+        },
+      },
+      { message: 'Salud operativa de SMS obtenida exitosamente' },
+    );
+  }
+
+  private toMessagePayload(plainMessage: any): Messages {
+    return {
       _id: plainMessage._id.toString(),
       origen: plainMessage.origen,
       destino: {
@@ -120,18 +306,43 @@ export class SmsService {
       },
       estado: plainMessage.estado as MessageStatus,
       entorno: plainMessage.entorno,
+      ...(plainMessage.error && {
+        error: {
+          codigo: plainMessage.error.codigo as MessageErrorCode,
+          mensaje: plainMessage.error.mensaje,
+          origen: plainMessage.error.origen as MessageErrorOrigen,
+        } satisfies MessageErrorInfo,
+      }),
+      ...(plainMessage.emitidoEn && { emitidoEn: plainMessage.emitidoEn }),
+      ...(plainMessage.procesadoEn && { procesadoEn: plainMessage.procesadoEn }),
       createdAt: plainMessage.createdAt,
       updatedAt: plainMessage.updatedAt,
     };
+  }
 
-    // Emitir evento de actualización de estado
-    this.someGateway.emitStatusUpdate(payload);
+  private buildError(codigo: MessageErrorCode, origen: MessageErrorOrigen): MessageErrorInfo {
+    return {
+      codigo,
+      mensaje: MESSAGE_ERROR_CODE_LABELS[codigo],
+      origen,
+    };
+  }
 
-    this.logger.log(
-      `Estado actualizado - ID: ${payload._id}, Estado: ${inputDto.estado}, App: ${updatedMessage.origen.aplicacion}`,
-    );
+  private getPendingTimeoutMinutes(): number {
+    const raw = this.configService.get<string>('ENV_SMS_PENDING_TIMEOUT_MINUTES');
+    if (!raw) {
+      return 15;
+    }
 
-    return dataResponseSuccess({ data: payload }, { message: 'Estado actualizado exitosamente' });
+    const parsed = Number(raw);
+    if (!Number.isInteger(parsed) || parsed < 1) {
+      this.logger.warn(
+        'ENV_SMS_PENDING_TIMEOUT_MINUTES es inválida. Se usará el default de 15 minutos.',
+      );
+      return 15;
+    }
+
+    return parsed;
   }
 
   /**
@@ -350,16 +561,23 @@ export class SmsService {
 
   /**
    * Lista los mensajes guardados con filtros opcionales
-   * @param queryDto Filtros de búsqueda y paginación
-   * @returns Lista de mensajes con paginación
    */
   async listMessages(queryDto: ListMessagesQueryDTO): Promise<ResponseDTO<any>> {
-    const { tipo, estado, numero, aplicacion, entorno, page = 1, limit = 10 } = queryDto;
+    const {
+      tipo,
+      estado,
+      errorCodigo,
+      numero,
+      aplicacion,
+      entorno,
+      page = 1,
+      limit = 10,
+    } = queryDto;
 
-    // Construir filtros dinámicamente
-    const filter: any = {};
+    const filter: Record<string, unknown> = {};
     if (tipo !== undefined) filter['destino.tipo'] = tipo;
     if (estado !== undefined) filter.estado = estado;
+    if (errorCodigo !== undefined) filter['error.codigo'] = errorCodigo;
     if (numero) filter['destino.numero'] = { $regex: this.escapeRegex(numero), $options: 'i' };
     if (aplicacion)
       filter['origen.aplicacion'] = { $regex: this.escapeRegex(aplicacion), $options: 'i' };
@@ -367,38 +585,20 @@ export class SmsService {
 
     const skip = (page - 1) * limit;
 
-    // Obtener mensajes y total de registros
-    const messages = await this.messageModel
-      .find(filter)
-      .sort({ createdAt: -1 })
-      .skip(skip)
-      .limit(limit)
-      .lean()
-      .exec();
+    const [messages, total] = await Promise.all([
+      this.messageModel.find(filter).sort({ createdAt: -1 }).skip(skip).limit(limit).lean().exec(),
+      this.messageModel.countDocuments(filter),
+    ]);
 
     const formattedMessages = messages
-      .filter((msg: any) => msg.origen && msg.destino) // Filtrar solo mensajes con estructura válida
-      .map((msg: any) => ({
-        _id: msg._id.toString(),
-        origen: msg.origen,
-        destino: {
-          numero: msg.destino.numero,
-          mensaje: msg.destino.mensaje,
-          fichero: msg.destino.fichero,
-          tipo: msg.destino.tipo as MessageType,
-          ...(msg.destino.usuario && { usuario: msg.destino.usuario }),
-        },
-        estado: msg.estado as MessageStatus,
-        entorno: msg.entorno,
-        createdAt: msg.createdAt,
-        updatedAt: msg.updatedAt,
-      }));
+      .filter((msg: any) => msg.origen && msg.destino)
+      .map((msg: any) => this.toMessagePayload(msg));
 
     return dataResponseSuccess(
       {
         data: formattedMessages,
         pagination: {
-          total: formattedMessages.length, // Usar longitud de mensajes filtrados
+          total,
           page,
           size: limit,
         },

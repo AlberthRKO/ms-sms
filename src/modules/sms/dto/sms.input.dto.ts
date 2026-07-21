@@ -12,6 +12,7 @@ import {
   IsBoolean,
   IsMongoId,
   Min,
+  IsIn,
 } from 'class-validator';
 import {
   smsIsStringM,
@@ -21,7 +22,7 @@ import {
 } from 'fiscalia_bo-nest-helpers/dist/custom-validators/validator.sms';
 import { DtoPipePlainToClassOptions } from 'fiscalia_bo-nest-helpers/dist/decorators/dto.decorator';
 import { PHONE_REGEX } from 'fiscalia_bo-nest-helpers/dist/helpers';
-import { MessageType, MessageStatus, Entorno } from './message-status.enum';
+import { MessageType, MessageStatus, Entorno, MessageErrorCode } from './message-status.enum';
 
 /* ------------------------------------------------------------------------------------------------------------------ */
 /* DTOs para información de Origen                                                                                    */
@@ -179,12 +180,12 @@ export class UpdateMessageStatusDTO {
   messageId: string;
 
   @Expose()
-  @IsEnum(MessageStatus, {
-    message: 'El campo estado debe ser "Pendiente", "Enviado" o "Fallido"',
+  @IsIn([MessageStatus.SENT, MessageStatus.FAILED], {
+    message: 'El campo estado debe ser "enviado" o "fallido"',
   })
   @ApiProperty({
-    enum: MessageStatus,
-    description: 'Nuevo estado del mensaje: "Pendiente", "Enviado" o "Fallido"',
+    enum: [MessageStatus.SENT, MessageStatus.FAILED],
+    description: 'Nuevo estado del mensaje: enviado o fallido',
     example: MessageStatus.SENT,
   })
   estado: MessageStatus;
@@ -210,15 +211,27 @@ export class ListMessagesQueryDTO {
 
   @Expose()
   @IsEnum(MessageStatus, {
-    message: 'El campo estado debe ser "Pendiente", "Enviado" o "Fallido"',
+    message: 'El campo estado debe ser "pendiente", "enviado", "fallido" o "expirado"',
   })
   @IsOptional()
   @ApiProperty({
     enum: MessageStatus,
     required: false,
-    description: 'Filtrar por estado: "Pendiente", "Enviado" o "Fallido"',
+    description: 'Filtrar por estado: pendiente, enviado, fallido o expirado',
   })
   estado?: MessageStatus;
+
+  @Expose()
+  @IsEnum(MessageErrorCode, {
+    message: 'El campo errorCodigo debe ser "WS_NO_CLIENTS", "TIMEOUT" o "FALLIDO_REPORTADO"',
+  })
+  @IsOptional()
+  @ApiProperty({
+    enum: MessageErrorCode,
+    required: false,
+    description: 'Filtrar por código de error del microservicio',
+  })
+  errorCodigo?: MessageErrorCode;
 
   @Expose()
   @IsOptional()
@@ -296,7 +309,7 @@ export class MonthlyCountQueryDTO {
   @Expose()
   @IsOptional()
   @IsEnum(MessageStatus, {
-    message: 'El campo estado debe ser "pendiente", "enviado" o "fallido"',
+    message: 'El campo estado debe ser "pendiente", "enviado", "fallido" o "expirado"',
   })
   @ApiProperty({
     required: false,
@@ -305,4 +318,36 @@ export class MonthlyCountQueryDTO {
     enum: MessageStatus,
   })
   estado?: MessageStatus;
+}
+
+/* ------------------------------------------------------------------------------------------------------------------ */
+/* DTO: Salud operativa de mensajes                                                                                   */
+/* ------------------------------------------------------------------------------------------------------------------ */
+
+@DtoPipePlainToClassOptions({ excludeExtraneousValues: true })
+export class MessageHealthQueryDTO {
+  @Expose()
+  @Transform(({ value }) => (value ? Number(value) : 24))
+  @Min(1, { message: 'Las horas deben ser mayor o igual a 1' })
+  @IsOptional()
+  @ApiProperty({
+    required: false,
+    description: 'Ventana de análisis en horas (default 24)',
+    default: 24,
+    example: 24,
+  })
+  hours?: number = 24;
+
+  @Expose()
+  @IsOptional()
+  @IsEnum(Entorno, {
+    message: 'El campo entorno debe ser "dev", "prod" o "stage"',
+  })
+  @ApiProperty({
+    required: false,
+    description: 'Filtrar salud por entorno',
+    example: 'prod',
+    enum: Entorno,
+  })
+  entorno?: Entorno;
 }

@@ -1,6 +1,7 @@
 import { Global, Module } from '@nestjs/common';
 import { AutoService } from './auto.service';
 import { GlobalService } from '../global/global.service';
+import { SmsModule } from '../sms/sms.module';
 
 /**
  * Módulo global para gestión de tareas automáticas y programadas
@@ -8,7 +9,7 @@ import { GlobalService } from '../global/global.service';
  */
 @Global()
 @Module({
-  imports: [],
+  imports: [SmsModule],
   providers: [AutoService, GlobalService],
   exports: [AutoService],
 })

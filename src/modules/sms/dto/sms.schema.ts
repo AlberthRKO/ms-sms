@@ -1,6 +1,12 @@
 import { Prop, Schema, SchemaFactory } from '@nestjs/mongoose';
 import { HydratedDocument } from 'mongoose';
-import { Entorno, MessageStatus, MessageType } from './message-status.enum';
+import {
+  Entorno,
+  MessageErrorCode,
+  MessageErrorOrigen,
+  MessageStatus,
+  MessageType,
+} from './message-status.enum';
 
 /* ------------------------------------------------------------------------------------------------------------------ */
 
@@ -41,6 +47,19 @@ export class Destino {
   };
 }
 
+// Subdocumento para información de error detectado por el MS
+@Schema({ _id: false })
+export class MessageError {
+  @Prop({ type: String, required: true, enum: MessageErrorCode, index: -1 })
+  codigo: string;
+
+  @Prop({ type: String, required: true })
+  mensaje: string;
+
+  @Prop({ type: String, required: true, enum: MessageErrorOrigen })
+  origen: string;
+}
+
 @Schema({ timestamps: { createdAt: 'createdAt', updatedAt: 'updatedAt' } })
 export class Message {
   @Prop({ type: Origen, required: true })
@@ -55,10 +74,19 @@ export class Message {
     enum: MessageStatus,
     index: -1,
   })
-  estado: string; // Estado: "Pendiente", "Enviado" o "Fallido"
+  estado: string; // Estado: pendiente, enviado, fallido o expirado
 
   @Prop({ type: String, required: true, enum: Entorno, index: -1, default: Entorno.DEV })
   entorno: string;
+
+  @Prop({ type: MessageError, required: false })
+  error?: MessageError;
+
+  @Prop({ type: Date, required: false })
+  emitidoEn?: Date;
+
+  @Prop({ type: Date, required: false })
+  procesadoEn?: Date;
 
   // Agregar estas propiedades manualmente para que TypeScript las reconozca
   createdAt?: Date;
@@ -66,3 +94,5 @@ export class Message {
 }
 
 export const MessageSchema = SchemaFactory.createForClass(Message);
+
+MessageSchema.index({ estado: 1, createdAt: 1 });

@@ -5,6 +5,7 @@ import {
   UpdateMessageStatusDTO,
   ListMessagesQueryDTO,
   MonthlyCountQueryDTO,
+  MessageHealthQueryDTO,
 } from './dto/sms.input.dto';
 import { ApiTags, ApiOperation } from '@nestjs/swagger';
 import { VersionDescription } from 'fiscalia_bo-nest-helpers/dist/decorators/controller.decorator';
@@ -21,7 +22,7 @@ export class SmsController {
   @ApiOperation({
     summary: 'Enviar mensaje SMS',
     description:
-      'Crea un mensaje SMS (tipo "Codigo" o "Informativo") y emite evento WebSocket "send-message". NO emite evento de estado automáticamente.',
+      'Crea un mensaje SMS (tipo "Codigo" o "Informativo") y emite evento WebSocket "send-message". Si no hay clientes WS, marca el mensaje como fallido (WS_NO_CLIENTS).',
   })
   async sendMessage(@Body() InputDto: SendMessageTextDTO): Promise<ResponseDTO<Messages>> {
     return this.someService.sendMessageByPhone(InputDto);
@@ -32,7 +33,7 @@ export class SmsController {
   @ApiOperation({
     summary: 'Actualizar estado del mensaje',
     description:
-      'La app externa llama este endpoint después de enviar el SMS para actualizar el estado ("Pendiente", "Enviado", "Fallido"). SOLO aquí se emite "send-message-status".',
+      'La app externa llama este endpoint después de enviar el SMS para actualizar el estado ("enviado" o "fallido"). SOLO aquí se emite "send-message-status" desde el callback HTTP.',
   })
   async updateMessageStatus(
     @Body() inputDto: UpdateMessageStatusDTO,
@@ -56,12 +57,26 @@ export class SmsController {
     });
   }
 
+  @Get('messages/health')
+  @VersionDescription('1', 'Salud operativa de envío de SMS')
+  @ApiOperation({
+    summary: 'Salud operativa de SMS',
+    description:
+      'Conteo por estado, top códigos de error y latencia promedio emitidoEn→procesadoEn en una ventana de horas.',
+  })
+  async getMessageHealth(@Query() queryDto: MessageHealthQueryDTO): Promise<ResponseDTO<any>> {
+    return this.someService.getMessageHealth({
+      hours: queryDto.hours,
+      entorno: queryDto.entorno,
+    });
+  }
+
   @Get('messages')
   @VersionDescription('1', 'Listar mensajes guardados')
   @ApiOperation({
     summary: 'Listar mensajes',
     description:
-      'Obtiene la lista de mensajes guardados con filtros opcionales (tipo, estado, número, aplicación) y paginación',
+      'Obtiene la lista de mensajes guardados con filtros opcionales (tipo, estado, errorCodigo, número, aplicación) y paginación',
   })
   async listMessages(@Query() queryDto: ListMessagesQueryDTO): Promise<ResponseDTO<any>> {
     return this.someService.listMessages(queryDto);

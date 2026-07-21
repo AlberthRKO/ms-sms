@@ -1,4 +1,15 @@
-import { MessageType, MessageStatus } from './message-status.enum';
+import {
+  MessageErrorCode,
+  MessageErrorOrigen,
+  MessageStatus,
+  MessageType,
+} from './message-status.enum';
+
+export interface MessageErrorInfo {
+  codigo: MessageErrorCode;
+  mensaje: string;
+  origen: MessageErrorOrigen;
+}
 
 export interface Messages {
   _id?: string;
@@ -19,6 +30,9 @@ export interface Messages {
   };
   estado?: MessageStatus;
   entorno?: string;
+  error?: MessageErrorInfo;
+  emitidoEn?: Date;
+  procesadoEn?: Date;
   createdAt?: Date;
   updatedAt?: Date;
 }
