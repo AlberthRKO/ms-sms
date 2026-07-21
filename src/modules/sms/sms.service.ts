@@ -22,7 +22,7 @@ import {
   MessageStatus,
   MessageType,
 } from './dto/message-status.enum';
-import { MessageErrorInfo, Messages } from './dto/sms.interface';
+import { MessageErrorInfo, Messages, MessageStatusInfo } from './dto/sms.interface';
 import { SmsGateway } from './sms.gateway';
 import { ValidatorException } from 'src/common/filters/global-exception.filter';
 
@@ -320,6 +320,27 @@ export class SmsService {
     };
   }
 
+  private toMessageStatusPayload(plainMessage: any): MessageStatusInfo {
+    return {
+      _id: plainMessage._id.toString(),
+      estado: plainMessage.estado as MessageStatus,
+      ...(plainMessage.error && {
+        error: {
+          codigo: plainMessage.error.codigo as MessageErrorCode,
+          mensaje: plainMessage.error.mensaje,
+          origen: plainMessage.error.origen as MessageErrorOrigen,
+        } satisfies MessageErrorInfo,
+      }),
+      ...(plainMessage.emitidoEn && { emitidoEn: plainMessage.emitidoEn }),
+      ...(plainMessage.procesadoEn && { procesadoEn: plainMessage.procesadoEn }),
+      createdAt: plainMessage.createdAt,
+      destino: {
+        numero: plainMessage.destino.numero,
+        tipo: plainMessage.destino.tipo as MessageType,
+      },
+    };
+  }
+
   private buildError(codigo: MessageErrorCode, origen: MessageErrorOrigen): MessageErrorInfo {
     return {
       codigo,
@@ -556,6 +577,22 @@ export class SmsService {
         },
       },
       { message: 'Conteo mensual de SMS obtenido exitosamente' },
+    );
+  }
+
+  /**
+   * Obtiene información de seguimiento de un mensaje por su ID
+   */
+  async getMessageById(messageId: string): Promise<ResponseDTO<MessageStatusInfo>> {
+    const message = await this.messageModel.findById(messageId).lean().exec();
+
+    if (!message) {
+      throw new NotFoundException('Mensaje no encontrado');
+    }
+
+    return dataResponseSuccess(
+      { data: this.toMessageStatusPayload(message) },
+      { message: 'Mensaje obtenido exitosamente' },
     );
   }
 

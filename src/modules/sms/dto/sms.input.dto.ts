@@ -169,6 +169,21 @@ export class SendMessageTextDTO {
 }
 
 /* ------------------------------------------------------------------------------------------------------------------ */
+/* DTO: Obtener Mensaje por ID (params de ruta)                                                                       */
+/* ------------------------------------------------------------------------------------------------------------------ */
+
+@DtoPipePlainToClassOptions({ excludeExtraneousValues: true })
+export class GetMessageByIdParamsDTO {
+  @Expose()
+  @IsMongoId({ message: 'El campo messageId debe ser un ObjectId válido' })
+  @ApiProperty({
+    description: 'ID del mensaje (Mongo ObjectId)',
+    example: '698c7c7c3f52a806f3dea18d',
+  })
+  messageId: string;
+}
+
+/* ------------------------------------------------------------------------------------------------------------------ */
 /* DTO: Actualizar Estado del Mensaje                                                                                */
 /* ------------------------------------------------------------------------------------------------------------------ */
 

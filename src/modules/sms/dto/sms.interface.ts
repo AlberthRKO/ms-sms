@@ -36,3 +36,17 @@ export interface Messages {
   createdAt?: Date;
   updatedAt?: Date;
 }
+
+/** Payload reducido para consulta de estado por ID (sin texto del SMS ni datos de usuario) */
+export interface MessageStatusInfo {
+  _id: string;
+  estado: MessageStatus;
+  error?: MessageErrorInfo;
+  emitidoEn?: Date;
+  procesadoEn?: Date;
+  createdAt?: Date;
+  destino: {
+    numero: string;
+    tipo: MessageType;
+  };
+}

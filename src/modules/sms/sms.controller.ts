@@ -1,4 +1,4 @@
-import { Controller, Post, Body, Get, Query } from '@nestjs/common';
+import { Controller, Post, Body, Get, Query, Param } from '@nestjs/common';
 import { SmsService } from './sms.service';
 import {
   SendMessageTextDTO,
@@ -6,11 +6,12 @@ import {
   ListMessagesQueryDTO,
   MonthlyCountQueryDTO,
   MessageHealthQueryDTO,
+  GetMessageByIdParamsDTO,
 } from './dto/sms.input.dto';
 import { ApiTags, ApiOperation } from '@nestjs/swagger';
 import { VersionDescription } from 'fiscalia_bo-nest-helpers/dist/decorators/controller.decorator';
 import { ResponseDTO } from 'fiscalia_bo-nest-helpers/dist/dto/response.dto';
-import { Messages } from './dto/sms.interface';
+import { Messages, MessageStatusInfo } from './dto/sms.interface';
 
 @ApiTags('SMS SERVICES')
 @Controller('sms')
@@ -69,6 +70,19 @@ export class SmsController {
       hours: queryDto.hours,
       entorno: queryDto.entorno,
     });
+  }
+
+  @Get('messages/:messageId')
+  @VersionDescription('1', 'Obtener mensaje por ID')
+  @ApiOperation({
+    summary: 'Obtener estado de un mensaje',
+    description:
+      'Devuelve información de seguimiento del SMS: estado, error (si hubo), timestamps y destino (número/tipo). No incluye el texto del mensaje ni datos de usuario.',
+  })
+  async getMessageById(
+    @Param() params: GetMessageByIdParamsDTO,
+  ): Promise<ResponseDTO<MessageStatusInfo>> {
+    return this.someService.getMessageById(params.messageId);
   }
 
   @Get('messages')
