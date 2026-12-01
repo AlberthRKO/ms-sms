@@ -32,6 +32,7 @@ export const configuration = () => {
     allowDualStorage: process.env.ENV_DUAL_STORAGE === 'true',
 
     mongoDbUrl: process.env.ENV_MONGO_DB_URL ?? null,
+    msLogsHealthUrl: process.env.ENV_SERVICE_MS_LOGS_HEALTH_URL || undefined,
 
     nodeEnv: process.env.NODE_ENV || 'dev',
     cors: process.env.ENV_CORS || '*',

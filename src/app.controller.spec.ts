@@ -18,8 +18,8 @@ describe('AppController', () => {
   });
 
   describe('root', () => {
-    it('should return health check response', () => {
-      const result = appController.getHealth();
+    it('should return ping response', () => {
+      const result = appController.getPing();
       expect(result.error).toBe(false);
       expect(result.status).toBe(200);
       expect(result.response.data).toHaveProperty('author');

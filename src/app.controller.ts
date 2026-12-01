@@ -14,9 +14,4 @@ export class AppController {
   getPing() {
     return this.appService.getPing();
   }
-
-  @Get('health')
-  getHealth() {
-    return this.appService.getPing();
-  }
 }

@@ -22,6 +22,34 @@
   <!--[![Backers on Open Collective](https://opencollective.com/nest/backers/badge.svg)](https://opencollective.com/nest#backer)
   [![Sponsors on Open Collective](https://opencollective.com/nest/sponsors/badge.svg)](https://opencollective.com/nest#sponsor)-->
 
+## Salud del servicio
+
+`@fge-bo-nest/health@1.1.3` reemplaza los checks propios de este backend. La librería
+es compatible con NestJS 11, que usa este proyecto. Las rutas son neutrales respecto
+del versionado URI y no usan el sobre de respuesta de negocio:
+
+| Ruta | Función |
+| --- | --- |
+| `GET /health/live` | Proceso activo. |
+| `GET /health/ready` | Conexión Mongoose/MongoDB y `ENV_MONGO_DB_URL`. |
+| `GET /health/dependencies/internal` | `ms-logs`, solo si se configura su URL de salud. |
+| `GET /health/dependencies/external` | Sin checks configurados. |
+
+Configure `ENV_SERVICE_MS_LOGS_HEALTH_URL` con la URL completa y comprobada del
+`ready` de `ms-logs`. No se deduce a partir de `ENV_SERVICE_MS_LOGS`. El modo
+`customChecks.url` de esta versión solo evalúa el código HTTP y el timeout:
+el destino debe responder HTTP 200 cuando esté saludable y HTTP 503 cuando falle,
+y admitir la consulta sin headers de autenticación. Un cuerpo JSON con
+`status: "degraded"` y HTTP 200 se considera saludable. Si no se configura la URL,
+`dependencies/internal` devuelve una lista vacía.
+
+El alias anterior `GET /health` se retiró. Los probes y consumidores deben usar
+`GET /health/live` o `GET /health/ready`, según el objetivo. La ruta de negocio
+`GET /sms/messages/health` conserva su función para consultar un mensaje.
+La imagen de despliegue usa `/health/live` en su `HEALTHCHECK`. Si Kubernetes
+define probes fuera de este repositorio, configure liveness en `/health/live`
+y readiness en `/health/ready`.
+
 ## Description
 
 [Nest](https://github.com/nestjs/nest) framework TypeScript starter repository.
